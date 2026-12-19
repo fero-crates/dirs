@@ -1,0 +1,79 @@
+//! macOS implementation following Apple's Standard Directories.
+
+use std::{env, path::PathBuf};
+
+pub(crate) fn home_dir() -> Option<PathBuf> {
+    env::home_dir()
+}
+
+pub(crate) fn cache_dir() -> Option<PathBuf> {
+    home_dir().map(|h| h.join("Library/Caches"))
+}
+
+pub(crate) fn config_dir() -> Option<PathBuf> {
+    home_dir().map(|h| h.join("Library/Application Support"))
+}
+
+pub(crate) fn config_local_dir() -> Option<PathBuf> {
+    home_dir().map(|h| h.join("Library/Application Support"))
+}
+
+pub(crate) fn data_dir() -> Option<PathBuf> {
+    home_dir().map(|h| h.join("Library/Application Support"))
+}
+
+pub(crate) fn data_local_dir() -> Option<PathBuf> {
+    home_dir().map(|h| h.join("Library/Application Support"))
+}
+
+pub(crate) fn executable_dir() -> Option<PathBuf> {
+    None
+}
+
+pub(crate) fn preference_dir() -> Option<PathBuf> {
+    home_dir().map(|h| h.join("Library/Preferences"))
+}
+
+pub(crate) fn runtime_dir() -> Option<PathBuf> {
+    None
+}
+
+pub(crate) fn state_dir() -> Option<PathBuf> {
+    None
+}
+
+pub(crate) fn audio_dir() -> Option<PathBuf> {
+    home_dir().map(|h| h.join("Music"))
+}
+
+pub(crate) fn desktop_dir() -> Option<PathBuf> {
+    home_dir().map(|h| h.join("Desktop"))
+}
+
+pub(crate) fn document_dir() -> Option<PathBuf> {
+    home_dir().map(|h| h.join("Documents"))
+}
+
+pub(crate) fn download_dir() -> Option<PathBuf> {
+    home_dir().map(|h| h.join("Downloads"))
+}
+
+pub(crate) fn font_dir() -> Option<PathBuf> {
+    home_dir().map(|h| h.join("Library/Fonts"))
+}
+
+pub(crate) fn picture_dir() -> Option<PathBuf> {
+    home_dir().map(|h| h.join("Pictures"))
+}
+
+pub(crate) fn public_dir() -> Option<PathBuf> {
+    home_dir().map(|h| h.join("Public"))
+}
+
+pub(crate) fn template_dir() -> Option<PathBuf> {
+    None
+}
+
+pub(crate) fn video_dir() -> Option<PathBuf> {
+    home_dir().map(|h| h.join("Movies"))
+}

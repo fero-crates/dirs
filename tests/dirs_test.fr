@@ -1,0 +1,237 @@
+use std::path::PathBuf;
+
+fn assert_some_absolute(label: &str, dir: Option<PathBuf>) -> PathBuf {
+    let p = match dir {
+        Some(p) => p,
+        None => panic!("expected {} to return Some(PathBuf), got None", label),
+    };
+    assert!(
+        !p.as_os_str().is_empty(),
+        "expected {} to be non-empty",
+        label
+    );
+    assert!(
+        p.is_absolute(),
+        "expected {} to be absolute, got {}",
+        label,
+        p.display()
+    );
+    p
+}
+
+#[test]
+fn core_directories_are_present_and_absolute() {
+    let _home = assert_some_absolute("home_dir", dirs::home_dir());
+    let _config = assert_some_absolute("config_dir", dirs::config_dir());
+    let _config_local = assert_some_absolute("config_local_dir", dirs::config_local_dir());
+    let _cache = assert_some_absolute("cache_dir", dirs::cache_dir());
+    let _data = assert_some_absolute("data_dir", dirs::data_dir());
+    let _data_local = assert_some_absolute("data_local_dir", dirs::data_local_dir());
+    let _pref = assert_some_absolute("preference_dir", dirs::preference_dir());
+}
+
+#[test]
+fn optional_directories_are_absolute_when_present() {
+    let dirs_list: [(&str, Option<PathBuf>); 12] = [
+        ("executable_dir", dirs::executable_dir()),
+        ("runtime_dir", dirs::runtime_dir()),
+        ("state_dir", dirs::state_dir()),
+        ("audio_dir", dirs::audio_dir()),
+        ("desktop_dir", dirs::desktop_dir()),
+        ("document_dir", dirs::document_dir()),
+        ("download_dir", dirs::download_dir()),
+        ("font_dir", dirs::font_dir()),
+        ("picture_dir", dirs::picture_dir()),
+        ("public_dir", dirs::public_dir()),
+        ("template_dir", dirs::template_dir()),
+        ("video_dir", dirs::video_dir()),
+    ];
+    for (name, val) in dirs_list.iter() {
+        if let Some(p) = val {
+            assert!(
+                p.is_absolute(),
+                "expected {} to be absolute, got {}",
+                name,
+                p.display()
+            );
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn windows_platform_invariants() {
+    let home = assert_some_absolute("home_dir", dirs::home_dir());
+    let config = assert_some_absolute("config_dir", dirs::config_dir());
+    let config_local = assert_some_absolute("config_local_dir", dirs::config_local_dir());
+    let cache = assert_some_absolute("cache_dir", dirs::cache_dir());
+    let data = assert_some_absolute("data_dir", dirs::data_dir());
+    let data_local = assert_some_absolute("data_local_dir", dirs::data_local_dir());
+    let pref = assert_some_absolute("preference_dir", dirs::preference_dir());
+
+    assert!(home.exists(), "expected home_dir to exist: {}", home.display());
+    assert_eq!(config, data);
+    assert_eq!(config, pref);
+    assert_eq!(config_local, cache);
+    assert_eq!(config_local, data_local);
+
+    assert_eq!(dirs::state_dir(), None);
+    assert_eq!(dirs::runtime_dir(), None);
+    assert_eq!(dirs::executable_dir(), None);
+    assert_eq!(dirs::font_dir(), None);
+
+    // Known user folders should resolve via SHGetKnownFolderPath on standard Windows profiles.
+    let _ = assert_some_absolute("desktop_dir", dirs::desktop_dir());
+    let _ = assert_some_absolute("document_dir", dirs::document_dir());
+    let _ = assert_some_absolute("download_dir", dirs::download_dir());
+    let _ = assert_some_absolute("audio_dir", dirs::audio_dir());
+    let _ = assert_some_absolute("picture_dir", dirs::picture_dir());
+    let _ = assert_some_absolute("public_dir", dirs::public_dir());
+    let _ = assert_some_absolute("template_dir", dirs::template_dir());
+    let _ = assert_some_absolute("video_dir", dirs::video_dir());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_platform_invariants() {
+    let home = assert_some_absolute("home_dir", dirs::home_dir());
+    assert_eq!(dirs::cache_dir(), Some(home.join("Library/Caches")));
+    assert_eq!(
+        dirs::config_dir(),
+        Some(home.join("Library/Application Support"))
+    );
+    assert_eq!(
+        dirs::config_local_dir(),
+        Some(home.join("Library/Application Support"))
+    );
+    assert_eq!(
+        dirs::data_dir(),
+        Some(home.join("Library/Application Support"))
+    );
+    assert_eq!(
+        dirs::data_local_dir(),
+        Some(home.join("Library/Application Support"))
+    );
+    assert_eq!(dirs::preference_dir(), Some(home.join("Library/Preferences")));
+    assert_eq!(dirs::font_dir(), Some(home.join("Library/Fonts")));
+    assert_eq!(dirs::audio_dir(), Some(home.join("Music")));
+    assert_eq!(dirs::desktop_dir(), Some(home.join("Desktop")));
+    assert_eq!(dirs::document_dir(), Some(home.join("Documents")));
+    assert_eq!(dirs::download_dir(), Some(home.join("Downloads")));
+    assert_eq!(dirs::picture_dir(), Some(home.join("Pictures")));
+    assert_eq!(dirs::public_dir(), Some(home.join("Public")));
+    assert_eq!(dirs::video_dir(), Some(home.join("Movies")));
+
+    assert_eq!(dirs::executable_dir(), None);
+    assert_eq!(dirs::runtime_dir(), None);
+    assert_eq!(dirs::state_dir(), None);
+    assert_eq!(dirs::template_dir(), None);
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "js")))]
+#[test]
+fn unix_xdg_env_overrides_and_user_dirs() {
+    use std::{env, ffi::OsString, fs, process};
+
+    let saved_vars: [(&str, Option<OsString>); 7] = [
+        ("HOME", env::var_os("HOME")),
+        ("XDG_CONFIG_HOME", env::var_os("XDG_CONFIG_HOME")),
+        ("XDG_CACHE_HOME", env::var_os("XDG_CACHE_HOME")),
+        ("XDG_DATA_HOME", env::var_os("XDG_DATA_HOME")),
+        ("XDG_STATE_HOME", env::var_os("XDG_STATE_HOME")),
+        ("XDG_BIN_HOME", env::var_os("XDG_BIN_HOME")),
+        ("XDG_RUNTIME_DIR", env::var_os("XDG_RUNTIME_DIR")),
+    ];
+
+    let tmp_root = env::temp_dir().join(format!("fero-dirs-test-{}", process::id()));
+    let fake_home = tmp_root.join("home");
+    let custom_cfg = tmp_root.join("custom_config");
+    let _ = fs::remove_dir_all(&tmp_root);
+    fs::create_dir_all(&fake_home).unwrap();
+    fs::create_dir_all(&custom_cfg).unwrap();
+
+    let user_dirs_content = "XDG_DESKTOP_DIR=\"$HOME/Desk\"\nXDG_DOCUMENTS_DIR=\"$HOME/Docs\"\nXDG_DOWNLOAD_DIR=\"/tmp/fero-downloads\"\nXDG_MUSIC_DIR=\"$HOME/Tunes\"\nXDG_PICTURES_DIR=\"$HOME/Pics\"\nXDG_PUBLICSHARE_DIR=\"$HOME/Pub\"\nXDG_TEMPLATES_DIR=\"$HOME/\"\nXDG_VIDEOS_DIR=\"$HOME/Clips\"\n";
+    fs::write(custom_cfg.join("user-dirs.dirs"), user_dirs_content).unwrap();
+
+    unsafe {
+        env::set_var("HOME", fake_home.as_os_str());
+        env::remove_var("XDG_CONFIG_HOME");
+        env::remove_var("XDG_CACHE_HOME");
+        env::remove_var("XDG_DATA_HOME");
+        env::remove_var("XDG_STATE_HOME");
+        env::remove_var("XDG_BIN_HOME");
+        env::remove_var("XDG_RUNTIME_DIR");
+    }
+
+    // Default $HOME fallbacks.
+    assert_eq!(dirs::home_dir(), Some(fake_home.clone()));
+    assert_eq!(dirs::config_dir(), Some(fake_home.join(".config")));
+    assert_eq!(dirs::config_local_dir(), Some(fake_home.join(".config")));
+    assert_eq!(dirs::preference_dir(), Some(fake_home.join(".config")));
+    assert_eq!(dirs::cache_dir(), Some(fake_home.join(".cache")));
+    assert_eq!(dirs::data_dir(), Some(fake_home.join(".local/share")));
+    assert_eq!(dirs::data_local_dir(), Some(fake_home.join(".local/share")));
+    assert_eq!(dirs::state_dir(), Some(fake_home.join(".local/state")));
+    assert_eq!(dirs::executable_dir(), Some(fake_home.join(".local/bin")));
+    assert_eq!(dirs::font_dir(), Some(fake_home.join(".local/share/fonts")));
+    assert_eq!(dirs::runtime_dir(), None);
+
+    // Relative XDG paths must be ignored per spec.
+    unsafe {
+        env::set_var("XDG_CONFIG_HOME", "relative/config");
+        env::set_var("XDG_CACHE_HOME", "./relative/cache");
+        env::set_var("XDG_DATA_HOME", "");
+        env::set_var("XDG_STATE_HOME", "relative/state");
+        env::set_var("XDG_BIN_HOME", "bin");
+        env::set_var("XDG_RUNTIME_DIR", "run/user");
+    }
+    assert_eq!(dirs::config_dir(), Some(fake_home.join(".config")));
+    assert_eq!(dirs::cache_dir(), Some(fake_home.join(".cache")));
+    assert_eq!(dirs::data_dir(), Some(fake_home.join(".local/share")));
+    assert_eq!(dirs::state_dir(), Some(fake_home.join(".local/state")));
+    assert_eq!(dirs::executable_dir(), Some(fake_home.join(".local/bin")));
+    assert_eq!(dirs::runtime_dir(), None);
+
+    // Absolute XDG overrides and user-dirs.dirs lookup.
+    unsafe {
+        env::set_var("XDG_CONFIG_HOME", custom_cfg.as_os_str());
+        env::set_var("XDG_CACHE_HOME", "/tmp/fero-cache");
+        env::set_var("XDG_DATA_HOME", "/tmp/fero-data");
+        env::set_var("XDG_STATE_HOME", "/tmp/fero-state");
+        env::set_var("XDG_BIN_HOME", "/tmp/fero-bin");
+        env::set_var("XDG_RUNTIME_DIR", "/tmp/fero-run");
+    }
+    assert_eq!(dirs::config_dir(), Some(custom_cfg.clone()));
+    assert_eq!(dirs::config_local_dir(), Some(custom_cfg.clone()));
+    assert_eq!(dirs::preference_dir(), Some(custom_cfg.clone()));
+    assert_eq!(dirs::cache_dir(), Some(PathBuf::from("/tmp/fero-cache")));
+    assert_eq!(dirs::data_dir(), Some(PathBuf::from("/tmp/fero-data")));
+    assert_eq!(dirs::data_local_dir(), Some(PathBuf::from("/tmp/fero-data")));
+    assert_eq!(dirs::state_dir(), Some(PathBuf::from("/tmp/fero-state")));
+    assert_eq!(dirs::executable_dir(), Some(PathBuf::from("/tmp/fero-bin")));
+    assert_eq!(dirs::runtime_dir(), Some(PathBuf::from("/tmp/fero-run")));
+    assert_eq!(dirs::font_dir(), Some(PathBuf::from("/tmp/fero-data/fonts")));
+
+    assert_eq!(dirs::desktop_dir(), Some(fake_home.join("Desk")));
+    assert_eq!(dirs::document_dir(), Some(fake_home.join("Docs")));
+    assert_eq!(
+        dirs::download_dir(),
+        Some(PathBuf::from("/tmp/fero-downloads"))
+    );
+    assert_eq!(dirs::audio_dir(), Some(fake_home.join("Tunes")));
+    assert_eq!(dirs::picture_dir(), Some(fake_home.join("Pics")));
+    assert_eq!(dirs::public_dir(), Some(fake_home.join("Pub")));
+    assert_eq!(dirs::template_dir(), None);
+    assert_eq!(dirs::video_dir(), Some(fake_home.join("Clips")));
+
+    // Restore original environment variables and clean up temp dir.
+    for (k, v) in saved_vars.iter() {
+        unsafe {
+            match v {
+                Some(val) => env::set_var(*k, val.as_os_str()),
+                None => env::remove_var(*k),
+            }
+        }
+    }
+    let _ = fs::remove_dir_all(&tmp_root);
+}

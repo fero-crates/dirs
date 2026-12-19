@@ -1,0 +1,90 @@
+//! Linux / BSD / Unix implementation following the XDG Base Directory
+//! Specification and `xdg-user-dirs`.
+
+use std::{env, fs, path::PathBuf};
+
+use crate::xdg;
+
+pub(crate) fn home_dir() -> Option<PathBuf> {
+    env::home_dir()
+}
+
+pub(crate) fn cache_dir() -> Option<PathBuf> {
+    xdg::resolve_xdg_dir(env::var_os("XDG_CACHE_HOME"), home_dir(), ".cache")
+}
+
+pub(crate) fn config_dir() -> Option<PathBuf> {
+    xdg::resolve_xdg_dir(env::var_os("XDG_CONFIG_HOME"), home_dir(), ".config")
+}
+
+pub(crate) fn config_local_dir() -> Option<PathBuf> {
+    config_dir()
+}
+
+pub(crate) fn data_dir() -> Option<PathBuf> {
+    xdg::resolve_xdg_dir(env::var_os("XDG_DATA_HOME"), home_dir(), ".local/share")
+}
+
+pub(crate) fn data_local_dir() -> Option<PathBuf> {
+    data_dir()
+}
+
+pub(crate) fn executable_dir() -> Option<PathBuf> {
+    xdg::resolve_xdg_dir(env::var_os("XDG_BIN_HOME"), home_dir(), ".local/bin")
+}
+
+pub(crate) fn preference_dir() -> Option<PathBuf> {
+    config_dir()
+}
+
+pub(crate) fn runtime_dir() -> Option<PathBuf> {
+    xdg::parse_xdg_env(env::var_os("XDG_RUNTIME_DIR"))
+}
+
+pub(crate) fn state_dir() -> Option<PathBuf> {
+    xdg::resolve_xdg_dir(env::var_os("XDG_STATE_HOME"), home_dir(), ".local/state")
+}
+
+fn user_dir(key: &str) -> Option<PathBuf> {
+    let home = home_dir()?;
+    let cfg = config_dir()?;
+    let path = cfg.join("user-dirs.dirs");
+    let bytes = fs::read(&path).ok()?;
+    xdg::parse_user_dirs(bytes.as_slice(), home.as_path(), key)
+}
+
+pub(crate) fn audio_dir() -> Option<PathBuf> {
+    user_dir("XDG_MUSIC_DIR")
+}
+
+pub(crate) fn desktop_dir() -> Option<PathBuf> {
+    user_dir("XDG_DESKTOP_DIR")
+}
+
+pub(crate) fn document_dir() -> Option<PathBuf> {
+    user_dir("XDG_DOCUMENTS_DIR")
+}
+
+pub(crate) fn download_dir() -> Option<PathBuf> {
+    user_dir("XDG_DOWNLOAD_DIR")
+}
+
+pub(crate) fn font_dir() -> Option<PathBuf> {
+    data_dir().map(|d| d.join("fonts"))
+}
+
+pub(crate) fn picture_dir() -> Option<PathBuf> {
+    user_dir("XDG_PICTURES_DIR")
+}
+
+pub(crate) fn public_dir() -> Option<PathBuf> {
+    user_dir("XDG_PUBLICSHARE_DIR")
+}
+
+pub(crate) fn template_dir() -> Option<PathBuf> {
+    user_dir("XDG_TEMPLATES_DIR")
+}
+
+pub(crate) fn video_dir() -> Option<PathBuf> {
+    user_dir("XDG_VIDEOS_DIR")
+}

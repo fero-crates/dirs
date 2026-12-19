@@ -1,0 +1,549 @@
+//! A zero-dependency, cross-platform library providing platform-standard
+//! locations for user directories (configuration, cache, data, home, and
+//! desktop/media folders).
+//!
+//! # Platform Conventions
+//!
+//! - **Linux / Unix**: follows the [XDG Base Directory Specification] and
+//!   parses `$XDG_CONFIG_HOME/user-dirs.dirs` (`xdg-user-dirs`). Per the XDG
+//!   specification, relative paths in XDG environment variables are ignored.
+//! - **macOS**: follows Apple's Standard Directories (`~/Library/Application
+//!   Support`, `~/Library/Caches`, `~/Library/Preferences`, `~/Library/Fonts`,
+//!   etc.).
+//! - **Windows**: queries Win32 Known Folders via `SHGetKnownFolderPath`
+//!   (`shell32.dll` / `ole32.dll`) with fallbacks to `USERPROFILE`, `APPDATA`,
+//!   and `LOCALAPPDATA`.
+//!
+//! [XDG Base Directory Specification]: https://specifications.freedesktop.org/basedir-spec/latest/
+//!
+//! # Example
+//!
+//! ```
+//! if let Some(config) = dirs::config_dir() {
+//!     assert!(config.is_absolute());
+//! }
+//! if let Some(cache) = dirs::cache_dir() {
+//!     assert!(cache.is_absolute());
+//! }
+//! ```
+
+use std::path::PathBuf;
+
+#[cfg(any(target_os = "windows", test))]
+mod utf16;
+
+#[cfg(any(
+    not(any(target_os = "windows", target_os = "macos", target_os = "js")),
+    test
+))]
+mod xdg;
+
+#[cfg(target_os = "windows")]
+mod windows;
+#[cfg(target_os = "windows")]
+use self::windows as sys;
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+use self::macos as sys;
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "js")))]
+mod unix;
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "js")))]
+use self::unix as sys;
+
+#[cfg(target_os = "js")]
+mod js;
+#[cfg(target_os = "js")]
+use self::js as sys;
+
+/// Returns the path to the user's home directory.
+///
+/// | Platform | Value | Example |
+/// | --- | --- | --- |
+/// | Linux / Unix | `$HOME` | `/home/alice` |
+/// | macOS | `$HOME` | `/Users/Alice` |
+/// | Windows | `{FOLDERID_Profile}` (fallback `%USERPROFILE%`) | `C:\Users\Alice` |
+///
+/// # Example
+///
+/// ```
+/// if let Some(home) = dirs::home_dir() {
+///     assert!(home.is_absolute());
+/// }
+/// ```
+pub fn home_dir() -> Option<PathBuf> {
+    sys::home_dir()
+}
+
+/// Returns the path to the user's cache directory.
+///
+/// | Platform | Value | Example |
+/// | --- | --- | --- |
+/// | Linux / Unix | `$XDG_CACHE_HOME` or `$HOME/.cache` | `/home/alice/.cache` |
+/// | macOS | `$HOME/Library/Caches` | `/Users/Alice/Library/Caches` |
+/// | Windows | `{FOLDERID_LocalAppData}` (fallback `%LOCALAPPDATA%`) | `C:\Users\Alice\AppData\Local` |
+///
+/// # Example
+///
+/// ```
+/// if let Some(cache) = dirs::cache_dir() {
+///     assert!(cache.is_absolute());
+/// }
+/// ```
+pub fn cache_dir() -> Option<PathBuf> {
+    sys::cache_dir()
+}
+
+/// Returns the path to the user's roaming configuration directory.
+///
+/// | Platform | Value | Example |
+/// | --- | --- | --- |
+/// | Linux / Unix | `$XDG_CONFIG_HOME` or `$HOME/.config` | `/home/alice/.config` |
+/// | macOS | `$HOME/Library/Application Support` | `/Users/Alice/Library/Application Support` |
+/// | Windows | `{FOLDERID_RoamingAppData}` (fallback `%APPDATA%`) | `C:\Users\Alice\AppData\Roaming` |
+///
+/// # Example
+///
+/// ```
+/// if let Some(cfg) = dirs::config_dir() {
+///     assert!(cfg.is_absolute());
+/// }
+/// ```
+pub fn config_dir() -> Option<PathBuf> {
+    sys::config_dir()
+}
+
+/// Returns the path to the user's local (non-roaming) configuration directory.
+///
+/// | Platform | Value | Example |
+/// | --- | --- | --- |
+/// | Linux / Unix | `$XDG_CONFIG_HOME` or `$HOME/.config` | `/home/alice/.config` |
+/// | macOS | `$HOME/Library/Application Support` | `/Users/Alice/Library/Application Support` |
+/// | Windows | `{FOLDERID_LocalAppData}` (fallback `%LOCALAPPDATA%`) | `C:\Users\Alice\AppData\Local` |
+///
+/// # Example
+///
+/// ```
+/// if let Some(cfg) = dirs::config_local_dir() {
+///     assert!(cfg.is_absolute());
+/// }
+/// ```
+pub fn config_local_dir() -> Option<PathBuf> {
+    sys::config_local_dir()
+}
+
+/// Returns the path to the user's roaming data directory.
+///
+/// | Platform | Value | Example |
+/// | --- | --- | --- |
+/// | Linux / Unix | `$XDG_DATA_HOME` or `$HOME/.local/share` | `/home/alice/.local/share` |
+/// | macOS | `$HOME/Library/Application Support` | `/Users/Alice/Library/Application Support` |
+/// | Windows | `{FOLDERID_RoamingAppData}` (fallback `%APPDATA%`) | `C:\Users\Alice\AppData\Roaming` |
+///
+/// # Example
+///
+/// ```
+/// if let Some(data) = dirs::data_dir() {
+///     assert!(data.is_absolute());
+/// }
+/// ```
+pub fn data_dir() -> Option<PathBuf> {
+    sys::data_dir()
+}
+
+/// Returns the path to the user's local (non-roaming) data directory.
+///
+/// | Platform | Value | Example |
+/// | --- | --- | --- |
+/// | Linux / Unix | `$XDG_DATA_HOME` or `$HOME/.local/share` | `/home/alice/.local/share` |
+/// | macOS | `$HOME/Library/Application Support` | `/Users/Alice/Library/Application Support` |
+/// | Windows | `{FOLDERID_LocalAppData}` (fallback `%LOCALAPPDATA%`) | `C:\Users\Alice\AppData\Local` |
+///
+/// # Example
+///
+/// ```
+/// if let Some(data) = dirs::data_local_dir() {
+///     assert!(data.is_absolute());
+/// }
+/// ```
+pub fn data_local_dir() -> Option<PathBuf> {
+    sys::data_local_dir()
+}
+
+/// Returns the path to the user's executable directory.
+///
+/// | Platform | Value | Example |
+/// | --- | --- | --- |
+/// | Linux / Unix | `$XDG_BIN_HOME` or `$HOME/.local/bin` | `/home/alice/.local/bin` |
+/// | macOS | `None` | - |
+/// | Windows | `None` | - |
+///
+/// # Example
+///
+/// ```
+/// if let Some(bin) = dirs::executable_dir() {
+///     assert!(bin.is_absolute());
+/// }
+/// ```
+pub fn executable_dir() -> Option<PathBuf> {
+    sys::executable_dir()
+}
+
+/// Returns the path to the user's preference directory.
+///
+/// | Platform | Value | Example |
+/// | --- | --- | --- |
+/// | Linux / Unix | `$XDG_CONFIG_HOME` or `$HOME/.config` | `/home/alice/.config` |
+/// | macOS | `$HOME/Library/Preferences` | `/Users/Alice/Library/Preferences` |
+/// | Windows | `{FOLDERID_RoamingAppData}` (fallback `%APPDATA%`) | `C:\Users\Alice\AppData\Roaming` |
+///
+/// # Example
+///
+/// ```
+/// if let Some(pref) = dirs::preference_dir() {
+///     assert!(pref.is_absolute());
+/// }
+/// ```
+pub fn preference_dir() -> Option<PathBuf> {
+    sys::preference_dir()
+}
+
+/// Returns the path to the user's runtime directory.
+///
+/// | Platform | Value | Example |
+/// | --- | --- | --- |
+/// | Linux / Unix | `$XDG_RUNTIME_DIR` (if absolute) | `/run/user/1000` |
+/// | macOS | `None` | - |
+/// | Windows | `None` | - |
+///
+/// # Example
+///
+/// ```
+/// if let Some(rt) = dirs::runtime_dir() {
+///     assert!(rt.is_absolute());
+/// }
+/// ```
+pub fn runtime_dir() -> Option<PathBuf> {
+    sys::runtime_dir()
+}
+
+/// Returns the path to the user's state directory.
+///
+/// | Platform | Value | Example |
+/// | --- | --- | --- |
+/// | Linux / Unix | `$XDG_STATE_HOME` or `$HOME/.local/state` | `/home/alice/.local/state` |
+/// | macOS | `None` | - |
+/// | Windows | `None` | - |
+///
+/// # Example
+///
+/// ```
+/// if let Some(state) = dirs::state_dir() {
+///     assert!(state.is_absolute());
+/// }
+/// ```
+pub fn state_dir() -> Option<PathBuf> {
+    sys::state_dir()
+}
+
+/// Returns the path to the user's audio/music directory.
+///
+/// | Platform | Value | Example |
+/// | --- | --- | --- |
+/// | Linux / Unix | `XDG_MUSIC_DIR` from `user-dirs.dirs` | `/home/alice/Music` |
+/// | macOS | `$HOME/Music` | `/Users/Alice/Music` |
+/// | Windows | `{FOLDERID_Music}` | `C:\Users\Alice\Music` |
+pub fn audio_dir() -> Option<PathBuf> {
+    sys::audio_dir()
+}
+
+/// Returns the path to the user's desktop directory.
+///
+/// | Platform | Value | Example |
+/// | --- | --- | --- |
+/// | Linux / Unix | `XDG_DESKTOP_DIR` from `user-dirs.dirs` | `/home/alice/Desktop` |
+/// | macOS | `$HOME/Desktop` | `/Users/Alice/Desktop` |
+/// | Windows | `{FOLDERID_Desktop}` | `C:\Users\Alice\Desktop` |
+pub fn desktop_dir() -> Option<PathBuf> {
+    sys::desktop_dir()
+}
+
+/// Returns the path to the user's document directory.
+///
+/// | Platform | Value | Example |
+/// | --- | --- | --- |
+/// | Linux / Unix | `XDG_DOCUMENTS_DIR` from `user-dirs.dirs` | `/home/alice/Documents` |
+/// | macOS | `$HOME/Documents` | `/Users/Alice/Documents` |
+/// | Windows | `{FOLDERID_Documents}` | `C:\Users\Alice\Documents` |
+pub fn document_dir() -> Option<PathBuf> {
+    sys::document_dir()
+}
+
+/// Returns the path to the user's download directory.
+///
+/// | Platform | Value | Example |
+/// | --- | --- | --- |
+/// | Linux / Unix | `XDG_DOWNLOAD_DIR` from `user-dirs.dirs` | `/home/alice/Downloads` |
+/// | macOS | `$HOME/Downloads` | `/Users/Alice/Downloads` |
+/// | Windows | `{FOLDERID_Downloads}` | `C:\Users\Alice\Downloads` |
+pub fn download_dir() -> Option<PathBuf> {
+    sys::download_dir()
+}
+
+/// Returns the path to the user's font directory.
+///
+/// | Platform | Value | Example |
+/// | --- | --- | --- |
+/// | Linux / Unix | `$XDG_DATA_HOME/fonts` or `$HOME/.local/share/fonts` | `/home/alice/.local/share/fonts` |
+/// | macOS | `$HOME/Library/Fonts` | `/Users/Alice/Library/Fonts` |
+/// | Windows | `None` | - |
+pub fn font_dir() -> Option<PathBuf> {
+    sys::font_dir()
+}
+
+/// Returns the path to the user's picture directory.
+///
+/// | Platform | Value | Example |
+/// | --- | --- | --- |
+/// | Linux / Unix | `XDG_PICTURES_DIR` from `user-dirs.dirs` | `/home/alice/Pictures` |
+/// | macOS | `$HOME/Pictures` | `/Users/Alice/Pictures` |
+/// | Windows | `{FOLDERID_Pictures}` | `C:\Users\Alice\Pictures` |
+pub fn picture_dir() -> Option<PathBuf> {
+    sys::picture_dir()
+}
+
+/// Returns the path to the user's public directory.
+///
+/// | Platform | Value | Example |
+/// | --- | --- | --- |
+/// | Linux / Unix | `XDG_PUBLICSHARE_DIR` from `user-dirs.dirs` | `/home/alice/Public` |
+/// | macOS | `$HOME/Public` | `/Users/Alice/Public` |
+/// | Windows | `{FOLDERID_Public}` | `C:\Users\Public` |
+pub fn public_dir() -> Option<PathBuf> {
+    sys::public_dir()
+}
+
+/// Returns the path to the user's template directory.
+///
+/// | Platform | Value | Example |
+/// | --- | --- | --- |
+/// | Linux / Unix | `XDG_TEMPLATES_DIR` from `user-dirs.dirs` | `/home/alice/Templates` |
+/// | macOS | `None` | - |
+/// | Windows | `{FOLDERID_Templates}` | `C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Templates` |
+pub fn template_dir() -> Option<PathBuf> {
+    sys::template_dir()
+}
+
+/// Returns the path to the user's video directory.
+///
+/// | Platform | Value | Example |
+/// | --- | --- | --- |
+/// | Linux / Unix | `XDG_VIDEOS_DIR` from `user-dirs.dirs` | `/home/alice/Videos` |
+/// | macOS | `$HOME/Movies` | `/Users/Alice/Movies` |
+/// | Windows | `{FOLDERID_Videos}` | `C:\Users\Alice\Videos` |
+pub fn video_dir() -> Option<PathBuf> {
+    sys::video_dir()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        ffi::{OsStr, OsString},
+        path::{Path, PathBuf},
+    };
+
+    use super::{utf16, xdg};
+
+    #[test]
+    fn xdg_rejects_empty_and_relative_paths() {
+        assert!(!xdg::is_absolute_unix_path(OsStr::new("")));
+        assert!(!xdg::is_absolute_unix_path(OsStr::new("relative/path")));
+        assert!(!xdg::is_absolute_unix_path(OsStr::new("./config")));
+        assert!(!xdg::is_absolute_unix_path(OsStr::new("../config")));
+        assert!(!xdg::is_absolute_unix_path(OsStr::new("C:\\Users\\Alice")));
+        assert!(xdg::is_absolute_unix_path(OsStr::new("/")));
+        assert!(xdg::is_absolute_unix_path(OsStr::new("/home/alice/.config")));
+
+        assert_eq!(xdg::parse_xdg_env(None), None);
+        assert_eq!(xdg::parse_xdg_env(Some(OsString::from(""))), None);
+        assert_eq!(xdg::parse_xdg_env(Some(OsString::from("relative"))), None);
+        assert_eq!(xdg::parse_xdg_env(Some(OsString::from("./cache"))), None);
+        assert_eq!(
+            xdg::parse_xdg_env(Some(OsString::from("/var/run/user/1000"))),
+            Some(PathBuf::from("/var/run/user/1000"))
+        );
+    }
+
+    #[test]
+    fn xdg_resolve_prefers_absolute_env_and_falls_back_to_home() {
+        let home = Some(PathBuf::from("/home/alice"));
+
+        // Valid absolute override wins.
+        assert_eq!(
+            xdg::resolve_xdg_dir(Some(OsString::from("/etc/custom-cfg")), home.clone(), ".config"),
+            Some(PathBuf::from("/etc/custom-cfg"))
+        );
+
+        // Relative override is ignored per XDG spec; falls back to $HOME/<rel>.
+        assert_eq!(
+            xdg::resolve_xdg_dir(Some(OsString::from("relative/cfg")), home.clone(), ".config"),
+            Some(PathBuf::from("/home/alice/.config"))
+        );
+
+        // Empty override is ignored; falls back to $HOME/<rel>.
+        assert_eq!(
+            xdg::resolve_xdg_dir(Some(OsString::from("")), home.clone(), ".local/share"),
+            Some(PathBuf::from("/home/alice/.local/share"))
+        );
+
+        // Unset override falls back to $HOME/<rel>.
+        assert_eq!(
+            xdg::resolve_xdg_dir(None, home.clone(), ".local/state"),
+            Some(PathBuf::from("/home/alice/.local/state"))
+        );
+
+        // Trailing slash on $HOME does not produce double slashes.
+        assert_eq!(
+            xdg::resolve_xdg_dir(None, Some(PathBuf::from("/home/alice/")), ".cache"),
+            Some(PathBuf::from("/home/alice/.cache"))
+        );
+
+        // Missing $HOME with valid absolute XDG env still succeeds.
+        assert_eq!(
+            xdg::resolve_xdg_dir(Some(OsString::from("/opt/xdg/cache")), None, ".cache"),
+            Some(PathBuf::from("/opt/xdg/cache"))
+        );
+
+        // Missing $HOME with invalid/unset XDG env yields None.
+        assert_eq!(xdg::resolve_xdg_dir(None, None, ".config"), None);
+        assert_eq!(
+            xdg::resolve_xdg_dir(Some(OsString::from("relative")), None, ".config"),
+            None
+        );
+    }
+
+    #[test]
+    fn parses_standard_user_dirs_file() {
+        let sample = "# This file is written by xdg-user-dirs-update\n#\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_DOWNLOAD_DIR=\"$HOME/Downloads\"\nXDG_TEMPLATES_DIR=\"$HOME/Templates\"\nXDG_PUBLICSHARE_DIR=\"$HOME/Public\"\nXDG_DOCUMENTS_DIR=\"$HOME/Documents\"\nXDG_MUSIC_DIR=\"$HOME/Music\"\nXDG_PICTURES_DIR=\"$HOME/Pictures\"\nXDG_VIDEOS_DIR=\"$HOME/Videos\"\n";
+        let home = Path::new("/home/alice");
+
+        assert_eq!(
+            xdg::parse_user_dirs(sample.as_bytes(), home, "XDG_DESKTOP_DIR"),
+            Some(PathBuf::from("/home/alice/Desktop"))
+        );
+        assert_eq!(
+            xdg::parse_user_dirs(sample.as_bytes(), home, "XDG_DOWNLOAD_DIR"),
+            Some(PathBuf::from("/home/alice/Downloads"))
+        );
+        assert_eq!(
+            xdg::parse_user_dirs(sample.as_bytes(), home, "XDG_TEMPLATES_DIR"),
+            Some(PathBuf::from("/home/alice/Templates"))
+        );
+        assert_eq!(
+            xdg::parse_user_dirs(sample.as_bytes(), home, "XDG_PUBLICSHARE_DIR"),
+            Some(PathBuf::from("/home/alice/Public"))
+        );
+        assert_eq!(
+            xdg::parse_user_dirs(sample.as_bytes(), home, "XDG_DOCUMENTS_DIR"),
+            Some(PathBuf::from("/home/alice/Documents"))
+        );
+        assert_eq!(
+            xdg::parse_user_dirs(sample.as_bytes(), home, "XDG_MUSIC_DIR"),
+            Some(PathBuf::from("/home/alice/Music"))
+        );
+        assert_eq!(
+            xdg::parse_user_dirs(sample.as_bytes(), home, "XDG_PICTURES_DIR"),
+            Some(PathBuf::from("/home/alice/Pictures"))
+        );
+        assert_eq!(
+            xdg::parse_user_dirs(sample.as_bytes(), home, "XDG_VIDEOS_DIR"),
+            Some(PathBuf::from("/home/alice/Videos"))
+        );
+        assert_eq!(
+            xdg::parse_user_dirs(sample.as_bytes(), home, "XDG_UNKNOWN_DIR"),
+            None
+        );
+    }
+
+    #[test]
+    fn user_dirs_handles_edge_cases_escapes_and_disabled_entries() {
+        let sample = "  # indented comment\r\n\tXDG_DESKTOP_DIR = \"$HOME/FirstDesktop\" \r\nXDG_DESKTOP_DIR=\"$HOME/SecondDesktop/\"\r\nXDG_DOWNLOAD_DIR=\"/mnt/storage/downloads/\"\r\nXDG_DOCUMENTS_DIR=\"$HOME/My \\\"Docs\\\" \\$1\"\r\nXDG_TEMPLATES_DIR=\"$HOME\"\r\nXDG_PUBLICSHARE_DIR=\"$HOME/\"\r\nXDG_MUSIC_DIR=\"relative/Music\"\r\nXDG_PICTURES_DIR=unquoted/Pictures\r\nXDG_VIDEOS_DIR=\"\\$HOME/NotHome\"\r\nXDG_ROOT_DIR=\"/\"\r\n";
+        let home = Path::new("/home/alice/");
+
+        // Last valid assignment wins and trailing slash is stripped.
+        assert_eq!(
+            xdg::parse_user_dirs(sample.as_bytes(), home, "XDG_DESKTOP_DIR"),
+            Some(PathBuf::from("/home/alice/SecondDesktop"))
+        );
+        // Absolute path outside $HOME is preserved without trailing slash.
+        assert_eq!(
+            xdg::parse_user_dirs(sample.as_bytes(), home, "XDG_DOWNLOAD_DIR"),
+            Some(PathBuf::from("/mnt/storage/downloads"))
+        );
+        // POSIX double-quote escapes are unescaped.
+        assert_eq!(
+            xdg::parse_user_dirs(sample.as_bytes(), home, "XDG_DOCUMENTS_DIR"),
+            Some(PathBuf::from("/home/alice/My \"Docs\" $1"))
+        );
+        // "$HOME" and "$HOME/" disable the directory.
+        assert_eq!(
+            xdg::parse_user_dirs(sample.as_bytes(), home, "XDG_TEMPLATES_DIR"),
+            None
+        );
+        assert_eq!(
+            xdg::parse_user_dirs(sample.as_bytes(), home, "XDG_PUBLICSHARE_DIR"),
+            None
+        );
+        // Relative, unquoted, and escaped-$HOME paths are ignored.
+        assert_eq!(
+            xdg::parse_user_dirs(sample.as_bytes(), home, "XDG_MUSIC_DIR"),
+            None
+        );
+        assert_eq!(
+            xdg::parse_user_dirs(sample.as_bytes(), home, "XDG_PICTURES_DIR"),
+            None
+        );
+        assert_eq!(
+            xdg::parse_user_dirs(sample.as_bytes(), home, "XDG_VIDEOS_DIR"),
+            None
+        );
+        // Root path "/" stays "/".
+        assert_eq!(
+            xdg::parse_user_dirs(sample.as_bytes(), home, "XDG_ROOT_DIR"),
+            Some(PathBuf::from("/"))
+        );
+    }
+
+    #[test]
+    fn user_dirs_later_home_disables_earlier_assignment() {
+        let sample = "XDG_TEMPLATES_DIR=\"$HOME/Templates\"\nXDG_TEMPLATES_DIR=\"$HOME/\"\n";
+        assert_eq!(
+            xdg::parse_user_dirs(sample.as_bytes(), Path::new("/home/alice"), "XDG_TEMPLATES_DIR"),
+            None
+        );
+    }
+
+    #[test]
+    fn decodes_utf16_ascii_bmp_surrogates_and_empty() {
+        assert_eq!(utf16::decode_utf16(&[]), OsString::from(""));
+
+        let ascii: [u16; 4] = [b'C' as u16, b':' as u16, b'\\' as u16, b'u' as u16];
+        assert_eq!(utf16::decode_utf16(&ascii), OsString::from("C:\\u"));
+
+        // Non-ASCII BMP: "é" (U+00E9) and "日" (U+65E5)
+        let bmp: [u16; 2] = [0x00E9, 0x65E5];
+        assert_eq!(utf16::decode_utf16(&bmp), OsString::from("é日"));
+
+        // Astral plane surrogate pair: "🦀" (U+1F980 -> 0xD83E, 0xDD80)
+        let crab: [u16; 2] = [0xD83E, 0xDD80];
+        assert_eq!(utf16::decode_utf16(&crab), OsString::from("🦀"));
+
+        // Unpaired high surrogate followed by ASCII 'A' preserves both in
+        // WTF-8.
+        let unpaired: [u16; 2] = [0xD800, b'A' as u16];
+        let decoded = utf16::decode_utf16(&unpaired);
+        assert_eq!(decoded.as_encoded_bytes(), &[0xED, 0xA0, 0x80, b'A']);
+    }
+}

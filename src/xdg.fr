@@ -1,0 +1,171 @@
+//! Pure XDG Base Directory Specification and `user-dirs.dirs` helpers.
+//!
+//! Keeping these helpers platform-independent allows the full XDG validation
+//! and `user-dirs.dirs` parser test suite to run on Windows, macOS, and Linux.
+
+use std::{
+    ffi::{OsStr, OsString},
+    path::{Path, PathBuf},
+};
+
+/// Returns `true` if `s` is a non-empty Unix absolute path (starts with `/`).
+///
+/// Per the XDG Base Directory Specification, relative paths in XDG environment
+/// variables are invalid and must be ignored.
+pub(crate) fn is_absolute_unix_path(s: &OsStr) -> bool {
+    let bytes = s.as_encoded_bytes();
+    !bytes.is_empty() && bytes[0] == b'/'
+}
+
+/// Validates an XDG environment variable value.
+///
+/// Returns `Some(PathBuf)` only when the variable is set, non-empty, and
+/// starts with `/`. Empty or relative values return `None`.
+pub(crate) fn parse_xdg_env(val: Option<OsString>) -> Option<PathBuf> {
+    match val {
+        Some(v) if is_absolute_unix_path(v.as_os_str()) => Some(PathBuf::from(v)),
+        _ => None,
+    }
+}
+
+/// Resolves an XDG base directory from an optional environment variable value
+/// and a `$HOME`-relative fallback path (for example `".config"`).
+pub(crate) fn resolve_xdg_dir(
+    env_val: Option<OsString>,
+    home: Option<PathBuf>,
+    fallback_rel: &str,
+) -> Option<PathBuf> {
+    if let Some(p) = parse_xdg_env(env_val) {
+        return Some(p);
+    }
+    home.map(|h| join_unix_path(h.as_path(), fallback_rel.as_bytes()))
+}
+
+/// Joins a relative byte path onto a Unix base path using `/`, avoiding
+/// duplicate `/` separators.
+fn join_unix_path(base: &Path, rel: &[u8]) -> PathBuf {
+    let base_bytes = base.as_os_str().as_encoded_bytes();
+    let mut start = 0;
+    while start < rel.len() && rel[start] == b'/' {
+        start += 1;
+    }
+    let tail = &rel[start..];
+    let mut out: Vec<u8> = Vec::with_capacity(base_bytes.len() + 1 + tail.len());
+    out.extend_from_slice(base_bytes);
+    if !tail.is_empty() {
+        if !out.is_empty() && out[out.len() - 1] != b'/' {
+            out.push(b'/');
+        }
+        out.extend_from_slice(tail);
+    }
+    // SAFETY: On Unix, `OsString` holds arbitrary OS bytes; on Windows, this
+    // module is only compiled under `#[cfg(test)]` with UTF-8 test fixtures.
+    PathBuf::from(unsafe { OsString::from_encoded_bytes_unchecked(out) })
+}
+
+fn trim_ascii(bytes: &[u8]) -> &[u8] {
+    let mut start = 0;
+    while start < bytes.len() && (bytes[start] == b' ' || bytes[start] == b'\t') {
+        start += 1;
+    }
+    let mut end = bytes.len();
+    while end > start
+        && (bytes[end - 1] == b' ' || bytes[end - 1] == b'\t' || bytes[end - 1] == b'\r')
+    {
+        end -= 1;
+    }
+    &bytes[start..end]
+}
+
+/// Unescapes POSIX double-quoted escapes (`\"`, `\\`, `\$`, `` \` ``) inside a
+/// `user-dirs.dirs` value.
+fn unescape_quoted(bytes: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 1 < bytes.len() {
+            let next = bytes[i + 1];
+            if next == b'"' || next == b'\\' || next == b'$' || next == b'`' {
+                out.push(next);
+                i += 2;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    out
+}
+
+/// Parses the contents of an `xdg-user-dirs` `user-dirs.dirs` file for a
+/// specific key (such as `"XDG_DESKTOP_DIR"`).
+///
+/// Follows `xdg-user-dirs` rules:
+/// - Blank lines and `#` comment lines are skipped.
+/// - Values must be double-quoted (`"$HOME/..."` or `"/..."`).
+/// - `"$HOME"` or `"$HOME/"` disables the directory and yields `None`.
+/// - Relative paths are ignored.
+/// - If a key appears multiple times, the last valid assignment wins.
+pub(crate) fn parse_user_dirs(bytes: &[u8], home: &Path, key: &str) -> Option<PathBuf> {
+    let target_key = key.as_bytes();
+    let mut result: Option<PathBuf> = None;
+
+    for raw_line in bytes.split(|b| *b == b'\n') {
+        let line = trim_ascii(raw_line);
+        if line.is_empty() || line[0] == b'#' {
+            continue;
+        }
+        let mut eq_idx: Option<usize> = None;
+        for i in 0..line.len() {
+            if line[i] == b'=' {
+                eq_idx = Some(i);
+                break;
+            }
+        }
+        let eq = match eq_idx {
+            Some(i) => i,
+            None => continue,
+        };
+        let line_key = trim_ascii(&line[..eq]);
+        if line_key != target_key {
+            continue;
+        }
+        let val = trim_ascii(&line[eq + 1..]);
+        if val.len() < 2 || val[0] != b'"' || val[val.len() - 1] != b'"' {
+            continue;
+        }
+        let inner = &val[1..val.len() - 1];
+        if inner == b"$HOME" {
+            // Explicitly disabled by xdg-user-dirs.
+            result = None;
+            continue;
+        }
+        if inner.starts_with(b"$HOME/") {
+            let mut rel = unescape_quoted(&inner[6..]);
+            while !rel.is_empty() && rel[rel.len() - 1] == b'/' {
+                rel.pop();
+            }
+            if rel.is_empty() {
+                // "$HOME/" disables the directory.
+                result = None;
+            } else {
+                result = Some(join_unix_path(home, rel.as_slice()));
+            }
+            continue;
+        }
+        if inner.starts_with(b"/") {
+            let mut abs = unescape_quoted(inner);
+            while abs.len() > 1 && abs[abs.len() - 1] == b'/' {
+                abs.pop();
+            }
+            // SAFETY: On Unix, `OsString` holds arbitrary OS bytes; on Windows,
+            // this module is only compiled under `#[cfg(test)]` with UTF-8
+            // fixtures.
+            result = Some(PathBuf::from(unsafe {
+                OsString::from_encoded_bytes_unchecked(abs)
+            }));
+        }
+    }
+
+    result
+}

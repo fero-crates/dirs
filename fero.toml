@@ -1,0 +1,9 @@
+[package]
+name = "dirs"
+version = "0.1.0"
+description = "Cross-platform standard user directory locations (config, cache, data, home, and XDG/Known Folders)"
+license = "MIT"
+repository = "https://github.com/fero-crates/dirs"
+authors = ["Fero Contributors"]
+categories = ["os", "filesystem", "config"]
+keywords = ["dirs", "xdg", "paths", "config", "home"]

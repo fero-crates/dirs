@@ -1,0 +1,44 @@
+//! UTF-16 to WTF-8/UTF-8 `OsString` decoding for Windows wide-string APIs.
+
+use std::ffi::OsString;
+
+/// Decodes a slice of UTF-16 code units into an [`OsString`].
+///
+/// Valid surrogate pairs are decoded into 4-byte UTF-8 sequences; unpaired
+/// surrogates are preserved as 3-byte WTF-8 sequences matching `std`'s Windows
+/// `OsString` representation.
+pub(crate) fn decode_utf16(units: &[u16]) -> OsString {
+    let mut out: Vec<u8> = Vec::with_capacity(units.len());
+    let mut i = 0;
+    while i < units.len() {
+        let u = units[i] as u32;
+        let mut cp = u;
+        if u >= 0xD800 && u < 0xDC00 && i + 1 < units.len() {
+            let low = units[i + 1] as u32;
+            if low >= 0xDC00 && low < 0xE000 {
+                cp = 0x10000 + ((u - 0xD800) << 10) + (low - 0xDC00);
+                i += 1;
+            }
+        }
+        if cp < 0x80 {
+            out.push(cp as u8);
+        } else if cp < 0x800 {
+            out.push((0xC0 | (cp >> 6)) as u8);
+            out.push((0x80 | (cp & 0x3F)) as u8);
+        } else if cp < 0x10000 {
+            out.push((0xE0 | (cp >> 12)) as u8);
+            out.push((0x80 | ((cp >> 6) & 0x3F)) as u8);
+            out.push((0x80 | (cp & 0x3F)) as u8);
+        } else {
+            out.push((0xF0 | (cp >> 18)) as u8);
+            out.push((0x80 | ((cp >> 12) & 0x3F)) as u8);
+            out.push((0x80 | ((cp >> 6) & 0x3F)) as u8);
+            out.push((0x80 | (cp & 0x3F)) as u8);
+        }
+        i += 1;
+    }
+    // SAFETY: `out` is valid WTF-8 (UTF-8 for all valid Unicode scalar values,
+    // and well-formed 3-byte WTF-8 for unpaired surrogates), matching `std`'s
+    // `OsString` encoding on Windows.
+    unsafe { OsString::from_encoded_bytes_unchecked(out) }
+}
