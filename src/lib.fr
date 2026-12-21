@@ -4,15 +4,13 @@
 //!
 //! # Platform Conventions
 //!
-//! - **Linux / Unix**: follows the [XDG Base Directory Specification] and
-//!   parses `$XDG_CONFIG_HOME/user-dirs.dirs` (`xdg-user-dirs`). Per the XDG
-//!   specification, relative paths in XDG environment variables are ignored.
-//! - **macOS**: follows Apple's Standard Directories (`~/Library/Application
-//!   Support`, `~/Library/Caches`, `~/Library/Preferences`, `~/Library/Fonts`,
-//!   etc.).
-//! - **Windows**: queries Win32 Known Folders via `SHGetKnownFolderPath`
-//!   (`shell32.dll` / `ole32.dll`) with fallbacks to `USERPROFILE`, `APPDATA`,
-//!   and `LOCALAPPDATA`.
+//! - **Linux / Unix**: follows the [XDG Base Directory Specification] and parses
+//!   `$XDG_CONFIG_HOME/user-dirs.dirs` (`xdg-user-dirs`). Per the XDG specification, relative paths
+//!   in XDG environment variables are ignored.
+//! - **macOS**: follows Apple's Standard Directories (`~/Library/Application Support`,
+//!   `~/Library/Caches`, `~/Library/Preferences`, `~/Library/Fonts`, etc.).
+//! - **Windows**: queries Win32 Known Folders via `SHGetKnownFolderPath` (`shell32.dll` /
+//!   `ole32.dll`) with fallbacks to `USERPROFILE`, `APPDATA`, and `LOCALAPPDATA`.
 //!
 //! [XDG Base Directory Specification]: https://specifications.freedesktop.org/basedir-spec/latest/
 //!
@@ -26,6 +24,8 @@
 //!     assert!(cache.is_absolute());
 //! }
 //! ```
+
+#![deny(missing_docs)]
 
 use std::path::PathBuf;
 
