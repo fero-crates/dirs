@@ -1,9 +1,8 @@
 use std::path::PathBuf;
 
 fn assert_some_absolute(label: &str, dir: Option<PathBuf>) -> PathBuf {
-    let p = match dir {
-        Some(p) => p,
-        None => panic!("expected {} to return Some(PathBuf), got None", label),
+    let Some(p) = dir else {
+        panic!("expected {} to return Some(PathBuf), got None", label);
     };
     assert!(
         !p.as_os_str().is_empty(),

@@ -122,9 +122,8 @@ pub(crate) fn parse_user_dirs(bytes: &[u8], home: &Path, key: &str) -> Option<Pa
                 break;
             }
         }
-        let eq = match eq_idx {
-            Some(i) => i,
-            None => continue,
+        let Some(eq) = eq_idx else {
+            continue;
         };
         let line_key = trim_ascii(&line[..eq]);
         if line_key != target_key {
