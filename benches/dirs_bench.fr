@@ -1,0 +1,26 @@
+use std::bench::{Bencher, black_box};
+
+#[bench]
+fn bench_home_dir(b: &mut Bencher) {
+    b.iter(|| black_box(dirs::home_dir()));
+}
+
+#[bench]
+fn bench_config_dir(b: &mut Bencher) {
+    b.iter(|| black_box(dirs::config_dir()));
+}
+
+#[bench]
+fn bench_cache_dir(b: &mut Bencher) {
+    b.iter(|| black_box(dirs::cache_dir()));
+}
+
+#[bench]
+fn bench_data_dir(b: &mut Bencher) {
+    b.iter(|| black_box(dirs::data_dir()));
+}
+
+#[bench]
+fn bench_desktop_dir(b: &mut Bencher) {
+    b.iter(|| black_box(dirs::desktop_dir()));
+}

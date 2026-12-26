@@ -1,4 +1,8 @@
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Mutex};
+
+// Serializes tests in this binary so env-mutating XDG tests never race with
+// other tests reading `HOME` or `XDG_*`.
+static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 fn assert_some_absolute(label: &str, dir: Option<PathBuf>) -> PathBuf {
     let Some(p) = dir else {
@@ -20,6 +24,7 @@ fn assert_some_absolute(label: &str, dir: Option<PathBuf>) -> PathBuf {
 
 #[test]
 fn core_directories_are_present_and_absolute() {
+    let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let _home = assert_some_absolute("home_dir", dirs::home_dir());
     let _config = assert_some_absolute("config_dir", dirs::config_dir());
     let _config_local = assert_some_absolute("config_local_dir", dirs::config_local_dir());
@@ -31,6 +36,7 @@ fn core_directories_are_present_and_absolute() {
 
 #[test]
 fn optional_directories_are_absolute_when_present() {
+    let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dirs_list: [(&str, Option<PathBuf>); 12] = [
         ("executable_dir", dirs::executable_dir()),
         ("runtime_dir", dirs::runtime_dir()),
@@ -60,6 +66,7 @@ fn optional_directories_are_absolute_when_present() {
 #[cfg(target_os = "windows")]
 #[test]
 fn windows_platform_invariants() {
+    let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let home = assert_some_absolute("home_dir", dirs::home_dir());
     let config = assert_some_absolute("config_dir", dirs::config_dir());
     let config_local = assert_some_absolute("config_local_dir", dirs::config_local_dir());
@@ -93,6 +100,7 @@ fn windows_platform_invariants() {
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_platform_invariants() {
+    let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let home = assert_some_absolute("home_dir", dirs::home_dir());
     assert_eq!(dirs::cache_dir(), Some(home.join("Library/Caches")));
     assert_eq!(
@@ -127,25 +135,66 @@ fn macos_platform_invariants() {
     assert_eq!(dirs::template_dir(), None);
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "js")))]
+#[cfg(target_os = "linux")]
 #[test]
 fn unix_xdg_env_overrides_and_user_dirs() {
     use std::{env, ffi::OsString, fs, process};
 
-    let saved_vars: [(&str, Option<OsString>); 7] = [
-        ("HOME", env::var_os("HOME")),
-        ("XDG_CONFIG_HOME", env::var_os("XDG_CONFIG_HOME")),
-        ("XDG_CACHE_HOME", env::var_os("XDG_CACHE_HOME")),
-        ("XDG_DATA_HOME", env::var_os("XDG_DATA_HOME")),
-        ("XDG_STATE_HOME", env::var_os("XDG_STATE_HOME")),
-        ("XDG_BIN_HOME", env::var_os("XDG_BIN_HOME")),
-        ("XDG_RUNTIME_DIR", env::var_os("XDG_RUNTIME_DIR")),
-    ];
+    struct EnvGuard {
+        saved: Vec<(&'static str, Option<OsString>)>,
+    }
+
+    impl EnvGuard {
+        fn capture(keys: &[&'static str]) -> EnvGuard {
+            let mut saved = Vec::with_capacity(keys.len());
+            for k in keys.iter() {
+                saved.push((*k, env::var_os(*k)));
+            }
+            EnvGuard { saved }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            for (k, v) in self.saved.iter() {
+                unsafe {
+                    match v {
+                        Some(val) => env::set_var(*k, val.as_os_str()),
+                        None => env::remove_var(*k),
+                    }
+                }
+            }
+        }
+    }
+
+    struct TempDirGuard {
+        path: PathBuf,
+    }
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _env_guard = EnvGuard::capture(&[
+        "HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_DATA_HOME",
+        "XDG_STATE_HOME",
+        "XDG_BIN_HOME",
+        "XDG_RUNTIME_DIR",
+    ]);
 
     let tmp_root = env::temp_dir().join(format!("fero-dirs-test-{}", process::id()));
+    let _ = fs::remove_dir_all(&tmp_root);
+    let _tmp_guard = TempDirGuard {
+        path: tmp_root.clone(),
+    };
     let fake_home = tmp_root.join("home");
     let custom_cfg = tmp_root.join("custom_config");
-    let _ = fs::remove_dir_all(&tmp_root);
     fs::create_dir_all(&fake_home).unwrap();
     fs::create_dir_all(&custom_cfg).unwrap();
 
@@ -222,15 +271,4 @@ fn unix_xdg_env_overrides_and_user_dirs() {
     assert_eq!(dirs::public_dir(), Some(fake_home.join("Pub")));
     assert_eq!(dirs::template_dir(), None);
     assert_eq!(dirs::video_dir(), Some(fake_home.join("Clips")));
-
-    // Restore original environment variables and clean up temp dir.
-    for (k, v) in saved_vars.iter() {
-        unsafe {
-            match v {
-                Some(val) => env::set_var(*k, val.as_os_str()),
-                None => env::remove_var(*k),
-            }
-        }
-    }
-    let _ = fs::remove_dir_all(&tmp_root);
 }

@@ -11,6 +11,8 @@
 //!   `~/Library/Caches`, `~/Library/Preferences`, `~/Library/Fonts`, etc.).
 //! - **Windows**: queries Win32 Known Folders via `SHGetKnownFolderPath` (`shell32.dll` /
 //!   `ole32.dll`) with fallbacks to `USERPROFILE`, `APPDATA`, and `LOCALAPPDATA`.
+//! - **WebAssembly (`js-wasm32`) / other targets**: no standard user directories exist, so all
+//!   functions return `None`.
 //!
 //! [XDG Base Directory Specification]: https://specifications.freedesktop.org/basedir-spec/latest/
 //!
@@ -32,10 +34,7 @@ use std::path::PathBuf;
 #[cfg(any(target_os = "windows", test))]
 mod utf16;
 
-#[cfg(any(
-    not(any(target_os = "windows", target_os = "macos", target_os = "js")),
-    test
-))]
+#[cfg(any(target_os = "linux", test))]
 mod xdg;
 
 #[cfg(target_os = "windows")]
@@ -48,14 +47,14 @@ mod macos;
 #[cfg(target_os = "macos")]
 use self::macos as sys;
 
-#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "js")))]
+#[cfg(target_os = "linux")]
 mod unix;
-#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "js")))]
+#[cfg(target_os = "linux")]
 use self::unix as sys;
 
-#[cfg(target_os = "js")]
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
 mod js;
-#[cfg(target_os = "js")]
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
 use self::js as sys;
 
 /// Returns the path to the user's home directory.
@@ -350,6 +349,7 @@ pub fn video_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use std::{
+        bench::{Bencher, black_box},
         ffi::{OsStr, OsString},
         path::{Path, PathBuf},
     };
@@ -545,5 +545,27 @@ mod tests {
         let unpaired: [u16; 2] = [0xD800, b'A' as u16];
         let decoded = utf16::decode_utf16(&unpaired);
         assert_eq!(decoded.as_encoded_bytes(), &[0xED, 0xA0, 0x80, b'A']);
+    }
+
+    #[bench]
+    fn bench_parse_user_dirs(b: &mut Bencher) {
+        let sample = "# This file is written by xdg-user-dirs-update\n#\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_DOWNLOAD_DIR=\"$HOME/Downloads\"\nXDG_TEMPLATES_DIR=\"$HOME/Templates\"\nXDG_PUBLICSHARE_DIR=\"$HOME/Public\"\nXDG_DOCUMENTS_DIR=\"$HOME/Documents\"\nXDG_MUSIC_DIR=\"$HOME/Music\"\nXDG_PICTURES_DIR=\"$HOME/Pictures\"\nXDG_VIDEOS_DIR=\"$HOME/Videos\"\n";
+        let home = Path::new("/home/alice");
+        b.set_bytes(sample.len() as u64);
+        b.iter(|| {
+            black_box(xdg::parse_user_dirs(
+                black_box(sample.as_bytes()),
+                home,
+                "XDG_VIDEOS_DIR",
+            ))
+        });
+    }
+
+    #[bench]
+    fn bench_decode_utf16(b: &mut Bencher) {
+        let text = "C:\\Users\\Alice\\AppData\\Local\\Packages\\fero-example-app";
+        let units: Vec<u16> = text.chars().map(|c| c as u16).collect();
+        b.set_bytes((units.len() * 2) as u64);
+        b.iter(|| black_box(utf16::decode_utf16(black_box(units.as_slice()))));
     }
 }

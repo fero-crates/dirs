@@ -126,7 +126,7 @@ fn known_folder(id: &Guid) -> Option<PathBuf> {
             &mut path_ptr as *mut *mut u16,
         )
     };
-    let result = if hr == 0 && !path_ptr.is_null() {
+    let result = if hr >= 0 && !path_ptr.is_null() {
         let mut len: usize = 0;
         unsafe {
             while *path_ptr.add(len) != 0 {
@@ -153,10 +153,8 @@ fn known_folder(id: &Guid) -> Option<PathBuf> {
 }
 
 fn env_dir(name: &str) -> Option<PathBuf> {
-    match env::var_os(name) {
-        Some(v) if !v.is_empty() => Some(PathBuf::from(v)),
-        _ => None,
-    }
+    let path = PathBuf::from(env::var_os(name)?);
+    if path.is_absolute() { Some(path) } else { None }
 }
 
 pub(crate) fn home_dir() -> Option<PathBuf> {
