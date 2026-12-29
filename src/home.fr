@@ -1,0 +1,107 @@
+//! The home directory on Unix: `$HOME`, or else the entry in the user database.
+
+use std::{ffi::OsString, path::PathBuf, ptr};
+
+/// `struct passwd` of glibc and musl.
+#[cfg(not(target_os = "macos"))]
+#[repr(C)]
+struct Passwd {
+    name: *const u8,
+    password: *const u8,
+    uid: u32,
+    gid: u32,
+    gecos: *const u8,
+    dir: *const u8,
+    shell: *const u8,
+}
+
+#[cfg(target_os = "macos")]
+#[repr(C)]
+struct Passwd {
+    name: *const u8,
+    password: *const u8,
+    uid: u32,
+    gid: u32,
+    change: i64,
+    class: *const u8,
+    gecos: *const u8,
+    dir: *const u8,
+    shell: *const u8,
+    expire: i64,
+}
+
+extern "C" {
+    fn getuid() -> u32;
+    fn getpwuid_r(
+        uid: u32,
+        pwd: *mut Passwd,
+        buf: *mut u8,
+        buflen: usize,
+        result: *mut *mut Passwd,
+    ) -> i32;
+}
+
+const ERANGE: i32 = 34;
+const MAX_BUFFER: usize = 1 << 20;
+
+/// `env_home` (the value of `$HOME`) if it is an absolute path, else the home directory of
+/// the user database.
+pub(crate) fn resolve(env_home: Option<OsString>) -> Option<PathBuf> {
+    match env_home {
+        Some(h) if h.as_encoded_bytes().first() == Some(&b'/') => Some(PathBuf::from(h)),
+        _ => from_user_database(),
+    }
+}
+
+fn from_user_database() -> Option<PathBuf> {
+    let mut len = 1024usize;
+    while len <= MAX_BUFFER {
+        let mut buf = vec![0u8; len];
+        let mut entry: Passwd = unsafe { std::mem::zeroed() };
+        let mut result: *mut Passwd = ptr::null_mut();
+        let rc = unsafe {
+            getpwuid_r(
+                getuid(),
+                &mut entry,
+                buf.as_mut_ptr(),
+                buf.len(),
+                &mut result,
+            )
+        };
+        if rc == ERANGE {
+            len *= 4;
+            continue;
+        }
+        if rc != 0 || result.is_null() || entry.dir.is_null() {
+            return None;
+        }
+        // `dir` points to a C string inside `buf`.
+        let start = (entry.dir as usize).checked_sub(buf.as_ptr() as usize)?;
+        let rest = buf.get(start..)?;
+        let end = rest.iter().position(|&b| b == 0)?;
+        let dir = &rest[..end];
+        if dir.first() != Some(&b'/') {
+            return None;
+        }
+        let dir = unsafe { OsString::from_encoded_bytes_unchecked(dir.to_vec()) };
+        return Some(PathBuf::from(dir));
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn home_without_a_usable_variable_comes_from_the_user_database() {
+        let own = Some(PathBuf::from("/home/alice"));
+        assert_eq!(resolve(Some(OsString::from("/home/alice"))), own);
+
+        let entry = from_user_database();
+        assert!(entry.as_ref().is_some_and(|p| p.is_absolute()));
+        assert_eq!(resolve(None), entry);
+        assert_eq!(resolve(Some(OsString::from(""))), entry);
+        assert_eq!(resolve(Some(OsString::from("relative/home"))), entry);
+    }
+}

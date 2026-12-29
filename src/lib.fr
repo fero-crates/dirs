@@ -34,6 +34,9 @@ use std::path::PathBuf;
 #[cfg(any(target_os = "windows", test))]
 mod utf16;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod home;
+
 #[cfg(any(target_os = "linux", test))]
 mod xdg;
 
@@ -58,6 +61,9 @@ mod js;
 use self::js as sys;
 
 /// Returns the path to the user's home directory.
+///
+/// On Unix an unset, empty or relative `$HOME` is ignored, and the home directory
+/// of the user database (`getpwuid_r`) is used instead.
 ///
 /// | Platform | Value | Example |
 /// | --- | --- | --- |

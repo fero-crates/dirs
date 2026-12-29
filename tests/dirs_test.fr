@@ -145,7 +145,7 @@ fn unix_xdg_env_overrides_and_user_dirs() {
     }
 
     impl EnvGuard {
-        fn capture(keys: &[&'static str]) -> EnvGuard {
+        pub fn capture(keys: &[&'static str]) -> EnvGuard {
             let mut saved = Vec::with_capacity(keys.len());
             for k in keys.iter() {
                 saved.push((*k, env::var_os(*k)));
